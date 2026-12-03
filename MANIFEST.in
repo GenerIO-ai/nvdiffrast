@@ -6,6 +6,7 @@ include setup.py
 
 # Include documentation
 recursive-include docs *
+recursive-include ci *.py *.sh
 
 # Include CUDA/C++ sources and Python files in the source package.
 recursive-include nvdiffrast *.py

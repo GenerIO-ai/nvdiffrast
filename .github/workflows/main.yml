@@ -1,104 +1,107 @@
 name: Build & Release Wheels (CUDA)
 
 on:
+  pull_request:
+  workflow_dispatch:
   push:
     tags:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  check-build-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install 'setuptools>=64' wheel packaging pyyaml
+      - run: python -m unittest discover -s tests -v
+      - run: bash -n ci/build_linux.sh
+
   build-wheels:
+    needs: check-build-config
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-2022]
-    runs-on: ${{ matrix.os }}
-
+        include:
+          - python: "3.11"
+            torch: "2.5.1+cu124"
+            cuda: "12.4"
+            image: nvidia/cuda:12.4.1-devel-ubuntu22.04
+            arch: "8.0;8.6;8.9;9.0+PTX"
+            index: https://download.pytorch.org/whl/cu124
+          - python: "3.12"
+            torch: "2.12.1+cu130"
+            cuda: "13.0"
+            image: pytorch/pytorch:2.12.1-cuda13.0-cudnn9-devel
+            arch: "8.6;8.9"
+            index: https://download.pytorch.org/whl/cu130
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      # ---- Linux build (your existing docker approach) ----
-      - name: Build wheel (Linux, CUDA in container)
-        if: runner.os == 'Linux'
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-
-          docker run --rm \
-            -v "${PWD}:/src" -w /src \
-            -e TORCH_CUDA_ARCH_LIST="8.0;8.6;8.9;9.0+PTX" \
-            -e CUDA_HOME=/usr/local/cuda \
-            nvidia/cuda:12.4.1-devel-ubuntu22.04 \
-            bash -lc '
-              set -euo pipefail
-              export DEBIAN_FRONTEND=noninteractive
-              export TZ=Etc/UTC
-              apt-get update
-              apt-get install -y --no-install-recommends software-properties-common git build-essential ninja-build
-              add-apt-repository ppa:deadsnakes/ppa -y
-              apt-get update
-              apt-get install -y --no-install-recommends python3.11 python3.11-dev python3.11-venv
-              python3.11 -m ensurepip --upgrade
-              python3.11 -m pip install -U pip setuptools wheel build
-              python3.11 -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cu124
-              python3.11 -m pip wheel . -w dist --no-build-isolation -v
-              ls -lah dist
-            '
-
-      # ---- Windows build (native) ----      
-      - name: Install CUDA Toolkit (Windows)
-        if: runner.os == 'Windows'
-        uses: Jimver/cuda-toolkit@v0.2.30
-        with:
-          cuda: "12.4.1"
-
-      - name: MSVC dev environment (Windows)
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-
-      - name: Build wheel (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
+      - name: Check release tag matches package version
+        if: startsWith(github.ref, 'refs/tags/')
         env:
-          DISTUTILS_USE_SDK: "1"
-          MSSdk: "1"
-          TORCH_CUDA_ARCH_LIST: "8.0;8.6;8.9;9.0+PTX"
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
+          python3 -c 'import os, tomllib; assert os.environ["RELEASE_TAG"] == "v" + tomllib.load(open("pyproject.toml", "rb"))["project"]["version"]'
 
-          python -m pip install -U pip setuptools wheel build ninja
-          python -m pip install numpy
-          python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cu124
+      - name: Build and clean-install Linux wheel
+        env:
+          BUILD_IMAGE: ${{ matrix.image }}
+          BUILD_PYTHON: ${{ matrix.python }}
+          NVDIFFRAST_BUILD_TORCH: ${{ matrix.torch }}
+          BUILD_CUDA: ${{ matrix.cuda }}
+          TORCH_CUDA_ARCH_LIST: ${{ matrix.arch }}
+          TORCH_INDEX: ${{ matrix.index }}
+        run: |
+          mkdir -p dist
+          docker pull --platform linux/amd64 "$BUILD_IMAGE"
+          docker image inspect "$BUILD_IMAGE" --format '{{json .RepoDigests}}'
+          docker run --rm --platform linux/amd64 \
+            -v "${PWD}:/src" -w /src \
+            -e BUILD_PYTHON -e NVDIFFRAST_BUILD_TORCH -e BUILD_CUDA \
+            -e TORCH_CUDA_ARCH_LIST -e TORCH_INDEX \
+            -e CUDA_HOME=/usr/local/cuda \
+            "$BUILD_IMAGE" bash /src/ci/build_linux.sh
 
-          python -m pip wheel . -w dist --no-build-isolation -v
-          dir dist
-
-      # Upload per-OS wheel(s) as artifacts
-      - name: Upload wheel artifacts
+      - name: Upload wheel and stack manifest
         uses: actions/upload-artifact@v4
         with:
-          name: wheels-${{ matrix.os }}
-          path: dist/*.whl
+          name: wheels-linux-x86_64-py${{ matrix.python }}-torch${{ matrix.torch }}
+          path: dist/*
+          if-no-files-found: error
 
   release:
+    if: startsWith(github.ref, 'refs/tags/')
     needs: build-wheels
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - name: Download all wheel artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          pattern: wheels-*
+          pattern: wheels-linux-x86_64-*
           merge-multiple: true
           path: dist
 
-      - name: Upload wheels to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*.whl
-          generate_release_notes: true
+      # gh upload has no --clobber: existing asset names cause a failure.
+      # Existing releases/assets are never deleted or replaced.
+      - name: Publish new assets without overwriting
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          test "$(find dist -maxdepth 1 -name '*.whl' | wc -l)" -eq 2
+          if ! gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --verify-tag --draft \
+              --title "$RELEASE_TAG" --notes-file docs/wheels.md
+          fi
+          gh release upload "$RELEASE_TAG" dist/*

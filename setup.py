@@ -5,6 +5,7 @@ import os
 import setuptools
 
 try:
+    import torch
     from torch.utils.cpp_extension import BuildExtension, CUDAExtension
 except ImportError:
     print("\n\n" + "*" * 70)
@@ -15,14 +16,19 @@ except ImportError:
     raise SystemExit(1)
 
 
+# Source builds use their caller's Torch environment. Release builds additionally
+# record the exact ABI variant selected by CI; never silently build another one.
+build_torch = os.environ.get("NVDIFFRAST_BUILD_TORCH")
+if build_torch and torch.__version__ != build_torch:
+    raise RuntimeError(f"Requested Torch {build_torch}, found {torch.__version__}")
+
 setuptools.setup(
     name="nvdiffrast",
-    version="0.4.0",
     packages=setuptools.find_packages(
         include=["nvdiffrast", "nvdiffrast.torch"],
         exclude=["nvdiffrast.common*"],
     ),
-    install_requires=["numpy"],
+    install_requires=["numpy", f"torch=={build_torch}" if build_torch else "torch"],
     ext_modules=[
         CUDAExtension(
             "_nvdiffrast_c",

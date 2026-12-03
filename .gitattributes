@@ -1,0 +1,2 @@
+# Keep container build scripts executable by bash after a Windows checkout.
+*.sh text eol=lf

@@ -8,11 +8,16 @@ Samuli Laine, Janne Hellsten, Tero Karras, Yeongho Seol, Jaakko Lehtinen, Timo A
 
 Nvdiffrast is a PyTorch library that provides high-performance primitive operations for rasterization-based differentiable rendering.
 
-To install:
-```
-pip install setuptools wheel ninja
-pip install git+https://github.com/NVlabs/nvdiffrast.git --no-build-isolation
-```
+This fork offers two Linux x86_64 wheel stacks for internal software:
+
+| Wheel tag | Python | PyTorch | CUDA build toolkit |
+| --- | --- | --- | --- |
+| `cp311` | 3.11 | 2.5.1+cu124 | 12.4.1 |
+| `cp312` | 3.12 | 2.12.1+cu130 | 13.0 |
+
+See [wheel installation, source builds, validation and release instructions](docs/wheels.md).
+Select the wheel matching the Python, PyTorch and CUDA versions in your environment.
+Both stacks are built independently. Wheels are offered for Linux x86_64 only.
 
 See &#x261E;&#x261E; [nvdiffrast documentation](https://nvlabs.github.io/nvdiffrast) &#x261C;&#x261C; for more information.
 
