@@ -20,7 +20,7 @@ elif [[ "$BUILD_PYTHON" == 3.12 && "$NVDIFFRAST_BUILD_TORCH" == 2.12.1+cu130 && 
     # Verify the development image before creating the selected build venv.
     python /src/ci/verify_environment.py
     apt-get update
-    apt-get install -y --no-install-recommends git build-essential ninja-build
+    apt-get install -y --no-install-recommends git build-essential ninja-build python3.12-dev python3.12-venv
     build_python=python
 else
     echo "Unsupported release build combination" >&2
