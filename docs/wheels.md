@@ -111,9 +111,10 @@ installs Torch from its official index into a fresh build venv, builds exactly
 one wheel with `--no-deps`, inspects its filename/METADATA/WHEEL, then installs
 it with `--only-binary=:all: --no-index --no-deps` into a second clean venv with
 matching Torch. `pip check` and imports run outside the source directory. No
-system-wide pip installation is assumed. The CUDA 13 image tag's
-existence has been verified; its actual interpreter and installed Torch still
-need execution verification. The build intentionally fails if they mismatch.
+system-wide pip installation is assumed. CI verified that the CUDA 13 image
+provides Python 3.12.3, Torch 2.12.1+cu130 and nvcc 13.0.88. The build checks these
+against the selected stack on every run. The Python 3.12 setup explicitly installs
+`python3.12-venv` for ensurepip and `python3.12-dev` for extension build headers.
 
 ## GPU validation and current limits
 
@@ -134,10 +135,12 @@ Repeat on both RTX 4090 (SM 8.9) and Ampere RTX A6000 (SM 8.6). Merely listing
 both architectures does not establish hardware validation.
 
 Current validation status for release 0.4.1: packaging/configuration tests pass
-under Python 3.11 and 3.12. Compiled-wheel builds, clean installations, imports
-and GPU execution remain unverified because the Linux Docker engine was
-unreachable on the validation machine. RTX 4090 and A6000 execution checks remain
-pending. The packaging/configuration tests do not compile CUDA extensions.
+under Python 3.11 and 3.12. The Python 3.11 CI build was reported successful.
+The Python 3.12 CI run verified the base toolchain, then failed before compilation
+because `python3.12-venv` was missing; the prerequisite fix requires another CI
+run. Python 3.12 wheel installation/import checks and GPU execution on RTX 4090
+and A6000 remain pending. The packaging/configuration tests do not compile CUDA
+extensions.
 
 Run the packaging/configuration tests with a Python 3.11 or 3.12 interpreter
 after installing `setuptools>=64`, `wheel`, `packaging` and `pyyaml` in a selected
